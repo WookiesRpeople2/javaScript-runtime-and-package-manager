@@ -1,45 +1,27 @@
-use anyhow::{Context as AnyhowContext, Result};
-use rquickjs::{Context, Runtime};
-use typescript::transpile::transpile_ts;
+use deno_core::error::AnyError;
+use std::rc::Rc;
 
-pub mod typescript;
+mod node_apis;
 
-pub struct JsRuntime {
-    runtime: Runtime,
-}
+pub struct JsRuntime;
 
-impl JsRuntime {
-    pub fn new() -> Result<Self> {
-        let runtime = Runtime::new().context("create QuickJS runtime")?;
-        Ok(Self { runtime })
-    }
+impl JsRuntime{
+    pub async fn run(file_path: &str) -> Result<(), AnyError> {
+        let main_module =
+            deno_core::resolve_path(file_path, &std::env::current_dir()?)?;
+        let mut js_runtime = deno_core::JsRuntime::new(deno_core::RuntimeOptions {
+            module_loader: Some(Rc::new(deno_core::FsModuleLoader)),
+            extensions: vec![
+                node_apis::console::runtime::init_ops_and_esm(), 
+                node_apis::filesystem::runtime::init_ops_and_esm(),
+                node_apis::fetch::runtime::init_ops_and_esm(),
+            ],
+            ..Default::default()
+        });
 
-    pub fn eval(&self, source: &str) -> Result<()> {
-        let context = Context::full(&self.runtime).context("create JS context")?;
-        context.with(|ctx| {
-            ctx.eval::<(), _>(source.as_bytes()).context("evaluate JS")?;
-            Ok(())
-        })
-    }
-
-    pub fn eval_bytes(&self, bytes: &[u8]) -> Result<()> {
-        let context = Context::full(&self.runtime).context("create JS context")?;
-        context.with(|ctx| {
-            ctx.eval::<(), _>(bytes).context("evaluate JS")?;
-            Ok(())
-        })
-    }
-
-    pub fn eval_ts(&self, source: &str, filename: &str) -> Result<()> {
-        let transpiled = transpile_ts(source, filename)?;
-        self.eval(&transpiled)
-    }
-
-    pub fn with_context<F, R>(&self, f: F) -> Result<R>
-    where
-        F: FnOnce(&Context) -> Result<R>,
-    {
-        let context = Context::full(&self.runtime).context("create JS context")?;
-        f(&context)
+        let mod_id = js_runtime.load_main_es_module(&main_module).await?;
+        let result = js_runtime.mod_evaluate(mod_id);
+        js_runtime.run_event_loop(Default::default()).await?;
+        result.await
     }
 }

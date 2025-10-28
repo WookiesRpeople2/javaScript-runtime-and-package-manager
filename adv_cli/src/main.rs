@@ -1,6 +1,5 @@
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use std::io::{self, Write};
 use std::path::PathBuf;
 use adv_pm::helpers::lockfile::{init_project, add_dependency};
 
@@ -14,7 +13,6 @@ struct Cli {
 #[derive(Subcommand, Debug)]
 enum Commands {
     Run { file: PathBuf },
-    Repl,
     Init { name: String },
     Add { name: String, version: String },
     Install {
@@ -32,34 +30,12 @@ fn main() -> Result<()> {
 
     match cli.command {
         Commands::Run { file } => {
-            let src = std::fs::read_to_string(&file)?;
-            let rt = adv_runtime::JsRuntime::new()?;
-            rt.with_context(|ctx| {
-                adv_std::install_std(ctx)?;
-                ctx.with(|ctx| {
-                    ctx.eval::<(), _>(src.as_str())?;
-                    Ok(())
-                })
-            })?;
-        }
-        Commands::Repl => {
-            let rt = adv_runtime::JsRuntime::new()?;
-            let stdin = io::stdin();
-            let mut stdout = io::stdout();
-            loop {
-                write!(stdout, "adv> ")?;
-                stdout.flush()?;
-                let mut src = String::new();
-                if stdin.read_line(&mut src)? == 0 {
-                    break;
-                }
-                let _ = rt.with_context(|ctx| {
-                    adv_std::install_std(ctx)?;
-                    ctx.with(|ctx| {
-                        let _ = ctx.eval::<(), _>(src.as_str());
-                        Ok(())
-                    })
-                });
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            if let Err(error) = runtime.block_on(adv_runtime::JsRuntime::run(file.to_str().unwrap())) {
+                eprintln!("error: {}", error);
             }
         }
         Commands::Init { name } => {
