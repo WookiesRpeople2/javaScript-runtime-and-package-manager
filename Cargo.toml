@@ -1,0 +1,8 @@
+[workspace]
+members = [
+  "adv_cli",
+  "adv_runtime",
+  "adv_std",
+  "adv_pm",
+]
+resolver = "2"

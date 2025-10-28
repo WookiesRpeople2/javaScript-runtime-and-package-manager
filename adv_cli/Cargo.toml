@@ -1,0 +1,15 @@
+[package]
+name = "adv_cli"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+adv_runtime = { path = "../adv_runtime" }
+adv_std = { path = "../adv_std" }
+adv_pm = { path = "../adv_pm" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
