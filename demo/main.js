@@ -1,1 +1,3 @@
-Deno.core.print("Hello runjs!");
+console.log("Hello", "world");
+
+console.error("Error World");
