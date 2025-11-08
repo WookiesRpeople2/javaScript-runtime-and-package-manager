@@ -5,6 +5,7 @@ pub mod process;
 pub mod https;
 pub mod dns;
 pub mod child_prcesses;
+pub mod os;
 
 #[macro_export]
 macro_rules! ext {
