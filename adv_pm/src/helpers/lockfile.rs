@@ -18,12 +18,11 @@ pub fn init_project(dir: &Path, name: &str) -> Result<()> {
         name: name.to_string(),
         version: "0.1.0".into(),
         dependencies: Default::default(),
+        dev_dependencies: None
     };
     let path = dir.join("package.json");
     let json = serde_json::to_string_pretty(&manifest)?;
     fs::write(&path, json).with_context(|| format!("write {}", path.display()))?;
-    
-    fs::write(dir.join("package-lock.json"), serde_json::to_string_pretty(&Lockfile::default())?)?;
     Ok(())
 }
 

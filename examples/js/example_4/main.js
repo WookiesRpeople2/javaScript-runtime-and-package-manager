@@ -1,4 +1,4 @@
-const { add } = require("lib.js");
+const { add } = require("./lib");
 
 
 console.log("hello");

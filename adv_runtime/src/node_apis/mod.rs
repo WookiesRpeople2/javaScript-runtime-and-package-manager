@@ -1,7 +1,9 @@
 pub mod console;
 pub mod filesystem;
 pub mod fetch;
-
+pub mod process;
+pub mod https;
+pub mod dns;
 
 #[macro_export]
 macro_rules! ext {

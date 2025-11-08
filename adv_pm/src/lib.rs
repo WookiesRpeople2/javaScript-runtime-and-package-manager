@@ -1,4 +1,3 @@
-
 use anyhow::{bail, Context, Result};
 use base64::Engine;
 use sha2::{Digest, Sha256};
@@ -18,21 +17,140 @@ fn npm_metadata(name: &str) -> Result<NpmPackageMeta> {
     Ok(res.json()?)
 }
 
+fn parse_semver(version: &str) -> Result<(u32, u32, u32)> {
+    let parts: Vec<&str> = version.split('.').collect();
+    if parts.len() != 3 {
+        bail!("Invalid semver: {}", version);
+    }
+    Ok((
+        parts[0].parse()?,
+        parts[1].parse()?,
+        parts[2].parse()?,
+    ))
+}
+
+fn matches_caret_range(version: &str, spec: &str) -> Result<bool> {
+    let (v_major, v_minor, v_patch) = parse_semver(version)?;
+    let (s_major, s_minor, s_patch) = parse_semver(spec)?;
+    
+    if v_major != s_major {
+        return Ok(false);
+    }
+    
+    if s_major > 0 {
+        // ^1.2.3 := >=1.2.3 <2.0.0
+        Ok(v_major == s_major && (v_minor > s_minor || (v_minor == s_minor && v_patch >= s_patch)))
+    } else if s_minor > 0 {
+        // ^0.2.3 := >=0.2.3 <0.3.0
+        Ok(v_minor == s_minor && v_patch >= s_patch)
+    } else {
+        // ^0.0.3 := >=0.0.3 <0.0.4
+        Ok(v_patch == s_patch)
+    }
+}
+
+fn matches_tilde_range(version: &str, spec: &str) -> Result<bool> {
+    let (v_major, v_minor, v_patch) = parse_semver(version)?;
+    let (s_major, s_minor, s_patch) = parse_semver(spec)?;
+    
+    // ~1.2.3 := >=1.2.3 <1.3.0
+    Ok(v_major == s_major && v_minor == s_minor && v_patch >= s_patch)
+}
+
 fn select_version(meta: &NpmPackageMeta, spec: &str) -> Result<NpmVersionMeta> {
-    let version = if spec == "latest" {
-        meta
+    let spec = spec.trim();
+    
+    // Handle "latest" tag
+    if spec == "latest" || spec.is_empty() {
+        let version = meta
             .dist_tags
             .get("latest")
             .cloned()
-            .ok_or_else(|| anyhow::anyhow!("no latest dist-tag"))?
-    } else {
-        spec.to_string()
-    };
-    let v = meta
-        .versions
-        .get(&version)
-        .ok_or_else(|| anyhow::anyhow!("version not found"))?;
-    Ok(v.clone())
+            .ok_or_else(|| anyhow::anyhow!("no latest dist-tag"))?;
+        let v = meta
+            .versions
+            .get(&version)
+            .ok_or_else(|| anyhow::anyhow!("version not found: {}", version))?;
+        return Ok(v.clone());
+    }
+    
+    // Handle exact version (no prefix)
+    if !spec.starts_with('^') && !spec.starts_with('~') && !spec.starts_with('>') && !spec.starts_with('<') && !spec.starts_with('=') {
+        if let Some(v) = meta.versions.get(spec) {
+            return Ok(v.clone());
+        }
+    }
+    
+    // Handle caret range (^)
+    if let Some(base_version) = spec.strip_prefix('^') {
+        let mut matching_versions: Vec<(&String, &NpmVersionMeta)> = meta
+            .versions
+            .iter()
+            .filter(|(version, _)| {
+                matches_caret_range(version, base_version).unwrap_or(false)
+            })
+            .collect();
+        
+        if !matching_versions.is_empty() {
+            // Sort by version (descending) and pick the latest
+            matching_versions.sort_by(|(a, _), (b, _)| {
+                let a_parts = parse_semver(a).unwrap_or((0, 0, 0));
+                let b_parts = parse_semver(b).unwrap_or((0, 0, 0));
+                b_parts.cmp(&a_parts)
+            });
+            
+            return Ok(matching_versions[0].1.clone());
+        }
+    }
+    
+    // Handle tilde range (~)
+    if let Some(base_version) = spec.strip_prefix('~') {
+        let mut matching_versions: Vec<(&String, &NpmVersionMeta)> = meta
+            .versions
+            .iter()
+            .filter(|(version, _)| {
+                matches_tilde_range(version, base_version).unwrap_or(false)
+            })
+            .collect();
+        
+        if !matching_versions.is_empty() {
+            matching_versions.sort_by(|(a, _), (b, _)| {
+                let a_parts = parse_semver(a).unwrap_or((0, 0, 0));
+                let b_parts = parse_semver(b).unwrap_or((0, 0, 0));
+                b_parts.cmp(&a_parts)
+            });
+            
+            return Ok(matching_versions[0].1.clone());
+        }
+    }
+    
+    // Handle >= and > prefixes (simple implementation)
+    if spec.starts_with(">=") {
+        let base_version = spec.trim_start_matches(">=").trim();
+        let mut matching_versions: Vec<(&String, &NpmVersionMeta)> = meta
+            .versions
+            .iter()
+            .filter(|(version, _)| {
+                if let (Ok(v_parts), Ok(s_parts)) = (parse_semver(version), parse_semver(base_version)) {
+                    v_parts >= s_parts
+                } else {
+                    false
+                }
+            })
+            .collect();
+        
+        if !matching_versions.is_empty() {
+            matching_versions.sort_by(|(a, _), (b, _)| {
+                let a_parts = parse_semver(a).unwrap_or((0, 0, 0));
+                let b_parts = parse_semver(b).unwrap_or((0, 0, 0));
+                b_parts.cmp(&a_parts)
+            });
+            
+            return Ok(matching_versions[0].1.clone());
+        }
+    }
+    
+    bail!("No matching version found for spec: {}", spec)
 }
 
 fn download_tarball(url: &str) -> Result<(Vec<u8>, String)> {
@@ -83,7 +201,6 @@ fn link_into_modules(pkg_root: &Path, modules: &Path, name: &str) -> Result<()> 
     if link.exists() {
         let _ = fs::remove_dir_all(&link);
     }
-    // npm tarballs usually contain package/ prefix
     let actual = pkg_root.join("package");
     match std::os::unix::fs::symlink(&actual, &link) {
         Ok(_) => {}
@@ -97,8 +214,14 @@ fn link_into_modules(pkg_root: &Path, modules: &Path, name: &str) -> Result<()> 
 fn install_one(dir: &Path, name: &str, spec: &str) -> Result<()> {
     let mut lock = read_lockfile(dir)?;
     let (_root, cache, modules) = project_dirs(dir)?;
+    
+    println!("  → Fetching {}@{}", name, spec);
+    
     let meta = npm_metadata(name)?;
     let ver = select_version(&meta, spec)?;
+    
+    println!("  ✓ Resolved {} to version {}", name, ver.version);
+    
     let (tar_bytes, integrity) = download_tarball(&ver.dist.tarball)?;
     let pkg_dir = cache.join(package_dir_name(&ver.name, &ver.version));
     if !pkg_dir.exists() {
@@ -120,10 +243,31 @@ fn install_one(dir: &Path, name: &str, spec: &str) -> Result<()> {
 
 pub fn install_dependencies(dir: &Path) -> Result<()> {
     let manifest = read_manifest(dir)?;
+    
+    println!("Installing dependencies...");
+    
+    // Install regular dependencies
     for (name, spec_val) in manifest.dependencies.iter() {
         let spec = spec_val.as_str().unwrap_or("latest");
-        install_one(dir, name, spec)?;
+        if let Err(e) = install_one(dir, name, spec) {
+            eprintln!("  ✗ Failed to install {}: {}", name, e);
+            return Err(e);
+        }
     }
+    
+    if let Some(dev_deps) = manifest.dev_dependencies.as_ref() {
+        println!("Installing devDependencies...");
+        for (name, spec_val) in dev_deps.iter() {
+            let spec = spec_val.as_str().unwrap_or("latest");
+            if let Err(e) = install_one(dir, name, spec) {
+                eprintln!("  ✗ Failed to install {}: {}", name, e);
+                // Don't fail on devDependencies errors, just warn
+                eprintln!("  ⚠ Continuing despite devDependency error");
+            }
+        }
+    }
+    
+    println!("✓ All dependencies installed");
     Ok(())
 }
 
@@ -162,16 +306,7 @@ pub fn resolve_package_bin(dir: &Path, pkg: &str) -> Result<PathBuf> {
     Ok(pkg_dir.join(bin_path))
 }
 
-/// Represents resolved binary information for a package
-#[derive(Debug)]
-pub struct ResolvedBin {
-    pub bin_path: PathBuf,
-    pub package_dir: PathBuf,
-    pub package_name: String,
-    pub package_version: String,
-}
-
-pub fn resolve_package_bin_full(dir: &Path, pkg: &str) -> Result<ResolvedBin> {
+pub fn resolve_package_bin_full(dir: &Path, pkg: &str) -> Result<structs::structs::ResolvedBin> {
     let (_root, _cache, modules) = project_dirs(dir)?;
     let pkg_dir = modules.join(pkg);
     let pkg_json = pkg_dir.join("package.json");
@@ -211,7 +346,7 @@ pub fn resolve_package_bin_full(dir: &Path, pkg: &str) -> Result<ResolvedBin> {
         bail!("invalid bin field type")
     };
     
-    Ok(ResolvedBin {
+    Ok(structs::structs::ResolvedBin {
         bin_path: pkg_dir.join(bin_path),
         package_dir: pkg_dir,
         package_name: name,

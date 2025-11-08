@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Manifest {
@@ -7,6 +8,8 @@ pub struct Manifest {
     pub version: String,
     #[serde(default)]
     pub dependencies: serde_json::Map<String, serde_json::Value>,
+    #[serde(default, rename = "devDependencies")]
+    pub dev_dependencies: Option<HashMap<String, serde_json::Value>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -46,4 +49,13 @@ pub struct NpmPackageMeta {
     #[serde(rename = "dist-tags")]
     pub dist_tags: HashMap<String, String>,
     pub versions: HashMap<String, NpmVersionMeta>,
+}
+
+
+#[derive(Debug)]
+pub struct ResolvedBin {
+    pub bin_path: PathBuf,
+    pub package_dir: PathBuf,
+    pub package_name: String,
+    pub package_version: String,
 }
