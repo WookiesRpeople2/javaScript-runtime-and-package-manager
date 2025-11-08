@@ -5,9 +5,9 @@ use deno_core::serde_json;
 use crate::ext;
 
 ext!(
-    runtime_https,
+    runtime,
     ops = [op_https_request],
-    esm_entry_point = "https.js",
+    esm_entry_point = "ext:runtime/https.js",
     esm_source = r#"
         const core = Deno.core;
 
@@ -68,8 +68,8 @@ ext!(
             return request(options, callback);
         }
 
-        export const https = { request, get };
-        globalThis.https = { request, get };
+        const https = { request, get };
+        export default https;
     "#
 );
 

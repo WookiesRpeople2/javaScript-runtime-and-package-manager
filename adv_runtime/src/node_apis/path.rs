@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use crate::ext;
 
 ext!(
-    runtime_path,
+    runtime,
     ops = [
         op_path_join,
         op_path_resolve,
@@ -14,7 +14,7 @@ ext!(
         op_path_normalize,
         op_path_is_absolute
     ],
-    esm_entry_point = "path.js",
+    esm_entry_point = "ext:runtime/path.js",
     esm_source = r#"
         const core = Deno.core;
 
@@ -33,7 +33,7 @@ ext!(
             delimiter
         };
 
-        globalThis.path = path;
+        export default path;
     "#
 );
 

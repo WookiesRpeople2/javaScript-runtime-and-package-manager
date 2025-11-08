@@ -7,7 +7,7 @@ use crate::ext;
 ext!(
     runtime_child_process,
     ops = [op_spawn, op_exec],
-    esm_entry_point = "child_process.js",
+    esm_entry_point = "ext:runtime/child_process.js",
     esm_source = r#"
         const core = Deno.core;
 
@@ -79,8 +79,8 @@ ext!(
                 });
         }
 
-        export const child_process = { spawn, exec };
-        globalThis.child_process = { spawn, exec };
+        const child_process = { spawn, exec };
+        export default child_process;
     "#
 );
 

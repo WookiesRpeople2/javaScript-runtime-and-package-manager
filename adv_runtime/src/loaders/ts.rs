@@ -201,6 +201,23 @@ impl ModuleLoader for TsLoader {
         referrer: &str,
         _kind: ResolutionKind,
     ) -> Result<ModuleSpecifier, AnyError> {
+
+        let builtin_map = [
+            ("https", "ext:runtime/https.js"),
+            ("http", "ext:runtime/http.js"),
+            ("dns", "ext:runtime/dns.js"),
+            ("child_process", "ext:runtime/child_process.js"),
+            ("url", "ext:runtime/url.js"),
+            ("fs", "ext:runtime/fs.js"),
+            ("path", "ext:runtime/path.js"),
+            ("os", "ext:runtime/os.js"),
+        ];
+
+        if let Some((_, mapped)) = builtin_map.iter().find(|(name, _)| *name == specifier) {
+            return ModuleSpecifier::parse(mapped)
+                .map_err(|_| anyhow::anyhow!("Invalid builtin specifier: {}", specifier));
+        }
+
         if !specifier.starts_with(".")
             && !specifier.starts_with("/")
             && !specifier.starts_with("file://")

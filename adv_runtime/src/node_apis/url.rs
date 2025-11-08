@@ -5,7 +5,7 @@ use deno_core::serde_json;
 use crate::ext;
 
 ext!(
-    runtime_url,
+    runtime,
     ops = [op_url_parse, op_url_format],
     esm_entry_point = "ext:runtime/url.js",
     esm_source = r#"
@@ -19,8 +19,8 @@ ext!(
             return core.ops.op_url_format(urlObject);
         }
 
-        export const url = { parse, format, URL: globalThis.URL };
-        globalThis.url = { parse, format, URL: globalThis.URL };
+        const url = { parse, format, URL: globalThis.URL };
+        export default url; 
     "#
 );
 

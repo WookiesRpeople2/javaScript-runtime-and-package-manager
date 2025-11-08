@@ -5,7 +5,7 @@ use sysinfo::System;
 use crate::ext;
 
 ext!(
-    runtime_os,
+    runtime,
     ops = [
         op_os_platform,
         op_os_arch,
@@ -16,7 +16,7 @@ ext!(
         op_os_totalmem,
         op_os_freemem
     ],
-    esm_entry_point = "os.js",
+    esm_entry_point = "ext:runtime/os.js",
     esm_source = r#"
         const core = Deno.core;
 
@@ -34,7 +34,7 @@ ext!(
             EOL
         };
 
-        globalThis.os = os;
+        export default os;
     "#
 );
 

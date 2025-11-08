@@ -16,7 +16,12 @@ impl JsRuntime {
                 node_apis::console::runtime::init_ops_and_esm(),
                 node_apis::filesystem::runtime::init_ops_and_esm(),
                 node_apis::fetch::runtime::init_ops_and_esm(),
-                node_apis::process::runtime::init_ops_and_esm()
+                node_apis::process::runtime::init_ops_and_esm(),
+                node_apis::https::runtime::init_ops_and_esm(),
+                node_apis::dns::runtime::init_ops_and_esm(),
+                node_apis::os::runtime::init_ops_and_esm(),
+                node_apis::path::runtime::init_ops_and_esm(),
+                node_apis::url::runtime::init_ops_and_esm()
             ],
             ..Default::default()
         });

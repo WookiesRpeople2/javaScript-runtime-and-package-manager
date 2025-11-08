@@ -5,9 +5,9 @@ use deno_core::serde_json;
 use crate::ext;
 
 ext!(
-    runtime_dns,
+    runtime,
     ops = [op_dns_lookup, op_dns_resolve],
-    esm_entry_point = "dns.js",
+    esm_entry_point = "ext:runtime/dns.js",
     esm_source = r#"
         const core = Deno.core;
 
@@ -41,8 +41,8 @@ ext!(
             return resolve(hostname, 'AAAA', callback);
         }
 
-        export const dns = { lookup, resolve, resolve4, resolve6 };
-        globalThis.dns = { lookup, resolve, resolve4, resolve6 };
+        const dns = { lookup, resolve, resolve4, resolve6 };
+        export default dns;
     "#
 );
 
