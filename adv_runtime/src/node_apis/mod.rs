@@ -6,6 +6,7 @@ pub mod https;
 pub mod dns;
 pub mod child_prcesses;
 pub mod os;
+pub mod path;
 
 #[macro_export]
 macro_rules! ext {
