@@ -1,3 +1,5 @@
+import fs from "fs";
+
 const path = "./log.txt";
 try {
   const contents = await fs.readFile(path);
