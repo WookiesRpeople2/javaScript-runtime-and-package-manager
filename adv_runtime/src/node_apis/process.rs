@@ -1,6 +1,7 @@
 use deno_core::extension;
 use deno_core::op2;
 use std::collections::HashMap;
+use std::process::Command;
 use crate::ext;
 
 ext!(
@@ -253,8 +254,18 @@ fn op_process_version() -> &'static str {
 #[serde]
 fn op_process_versions() -> HashMap<String, String> {
     let mut versions = HashMap::new();
-    versions.insert("node".to_string(), "20.0.0".to_string());
-    versions.insert("v8".to_string(), "11.0.0".to_string());
+    if let Ok(output) = Command::new("node").arg("-p").arg("process.versions.node").output() {
+        if let Ok(ver) = String::from_utf8(output.stdout) {
+            versions.insert("node".to_string(), ver.trim().to_string());
+        }
+    }
+
+    if let Ok(output) = Command::new("node").arg("-p").arg("process.versions.v8").output() {
+        if let Ok(ver) = String::from_utf8(output.stdout) {
+            versions.insert("v8".to_string(), ver.trim().to_string());
+        }
+    }
+
     versions.insert("deno_core".to_string(), env!("CARGO_PKG_VERSION").to_string());
     versions
 }

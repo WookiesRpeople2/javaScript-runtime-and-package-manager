@@ -10,11 +10,12 @@ ext!(
     esm_source = r#"
         const core = Deno.core;
 
-        globalThis.fs = {
+        const fs = {
           readFile: (path) => core.ops.op_read_file(path),
           writeFile: (path, contents) => core.ops.op_write_file(path, contents),
           removeFile: (path) => core.ops.op_remove_file(path)
         };
+        export default fs
     "#
 );
 

@@ -137,10 +137,34 @@ impl CommonJsHandler {
 
         for (idx, req) in requires.iter().enumerate() {
             let import_name = format!("__cjs_import_{}", idx);
-            imports.push_str(&format!(
-                "import * as {} from '{}';\n",
-                import_name, req.module_path
-            ));
+
+            match &req.binding_type {
+                RequireBinding::Direct => {
+                    imports.push_str(&format!(
+                        "import * as {import_name} from '{}';\n",
+                        req.module_path
+                    ));
+                }
+                RequireBinding::Assignment(Some(var)) => {
+                    imports.push_str(&format!(
+                        "import * as {import_name} from '{}';\nconst {var} = {import_name}.default ?? {import_name};\n",
+                        req.module_path
+                    ));
+                }
+                RequireBinding::Assignment(None) => {
+                    imports.push_str(&format!(
+                        "import * as {import_name} from '{}';\n",
+                        req.module_path
+                    ));
+                }
+                RequireBinding::Destructured(vars) => {
+                    let joined = vars.join(", ");
+                    imports.push_str(&format!(
+                        "import * as {import_name} from '{}';\nconst {{ {joined} }} = {import_name};\n",
+                        req.module_path
+                    ));
+                }
+            }
         }
 
         imports

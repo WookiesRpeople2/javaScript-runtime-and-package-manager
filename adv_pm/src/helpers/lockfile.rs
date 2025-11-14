@@ -18,7 +18,8 @@ pub fn init_project(dir: &Path, name: &str) -> Result<()> {
         name: name.to_string(),
         version: "0.1.0".into(),
         dependencies: Default::default(),
-        dev_dependencies: None
+        dev_dependencies: None,
+        scripts: None
     };
     let path = dir.join("package.json");
     let json = serde_json::to_string_pretty(&manifest)?;

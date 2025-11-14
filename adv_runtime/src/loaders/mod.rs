@@ -1,2 +1,3 @@
 pub mod ts;
-pub mod commonJs;
+pub mod common_js;
+pub mod constants;

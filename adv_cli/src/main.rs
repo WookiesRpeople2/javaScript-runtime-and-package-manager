@@ -1,6 +1,6 @@
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use std::path::PathBuf;
+use std::process::Command;
 use adv_pm::helpers::lockfile::{init_project, add_dependency};
 
 #[derive(Parser, Debug)]
@@ -13,7 +13,11 @@ struct Cli {
 #[derive(Subcommand, Debug)]
 enum Commands {
     #[command(alias = "r")]
-    Run { file: PathBuf },
+    Run { 
+        target: String,
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     Init { name: String },
     #[command(alias = "i")]
     Install {
@@ -37,14 +41,21 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
-        Commands::Run { file } => {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .unwrap();
-            if let Err(error) = runtime.block_on(adv_runtime::JsRuntime::run(file.to_str().unwrap())) {
-                eprintln!("error: {}", error);
-            }
+        Commands::Run { target, args } => {
+            let path = std::path::Path::new(&target);
+            
+            if path.exists() && path.is_file() {
+                adv_runtime::JsRuntime::run_file(&target)?;
+            } else {
+                match adv_runtime::JsRuntime::run_script_from_package_json(&target, &args) {
+                    Ok(_) => {},
+                    Err(e) => {
+                        eprintln!("Error: Could not find file '{}' or script in package.json", target);
+                        eprintln!("Details: {}", e);
+                        std::process::exit(1);
+                    }
+                }
+            }        
         },
         Commands::Init { name } => {
             init_project(std::path::Path::new("."), &name)?;
@@ -83,22 +94,20 @@ fn main() -> Result<()> {
             
             println!("Executing: {} (v{})", resolved.package_name, resolved.package_version);
             
-            
             if !resolved.bin_path.exists() {
                 eprintln!("Binary file not found: {}", resolved.bin_path.display());
+                std::process::exit(1);
             }
             
-            unsafe{
-                std::env::set_var("NODE_PATH", resolved.package_dir.join("node_modules"));
-            }
-
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .unwrap();
-            if let Err(error) = runtime.block_on(adv_runtime::JsRuntime::run(resolved.bin_path.to_str().unwrap())) {
-                eprintln!("error: {}", error);
-                std::process::exit(1);
+            let exe = std::env::current_exe()?;
+            let status = Command::new(exe)
+                .arg("run")
+                .arg(&resolved.bin_path)
+                .args(&args)
+                .env("NODE_PATH", resolved.package_dir.join("node_modules"))
+                .status()?;
+            if !status.success() {
+                std::process::exit(status.code().unwrap_or(1));
             }
         }
     }

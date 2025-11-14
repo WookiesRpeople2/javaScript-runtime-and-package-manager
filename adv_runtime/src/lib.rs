@@ -1,5 +1,7 @@
+use anyhow::Result;
 use deno_core::error::AnyError;
-use std::rc::Rc;
+use std::{process::Command, rc::Rc};
+use adv_pm::helpers::lockfile::read_manifest;
 
 mod node_apis;
 mod loaders;
@@ -31,4 +33,82 @@ impl JsRuntime {
         js_runtime.run_event_loop(Default::default()).await?;
         result.await
     }
+
+    pub fn run_script_from_package_json(script_name: &str, args: &[String]) -> Result<()> {
+        let dir = std::path::Path::new(".");
+        let manifest = read_manifest(dir)?;
+        
+        let script = manifest
+            .scripts
+            .as_ref()
+            .and_then(|scripts| scripts.get(script_name))
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| anyhow::anyhow!("Script '{}' not found in package.json", script_name))?;
+        
+        println!("Running script: {}", script_name);
+        println!("> {}", script);
+        
+        let script_parts: Vec<&str> = script.split_whitespace().collect();
+        if script_parts.is_empty() {
+            anyhow::bail!("Empty script command");
+        }
+        
+        let command = script_parts[0];
+        let script_args: Vec<&str> = script_parts[1..].to_vec();
+        
+        let mut all_args = script_args.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        all_args.extend_from_slice(args);
+        
+        let status = if command == "node" {
+            let exe = std::env::current_exe()?;
+            if script_args.is_empty() {
+                anyhow::bail!("'node' script has no entry file");
+            }
+            let mut cmd = Command::new(exe);
+            cmd.arg("run")
+                .arg(script_args[0]);
+            for a in &script_args[1..] {
+                cmd.arg(a);
+            }
+            for a in &all_args[script_args.len()..] {
+                cmd.arg(a);
+            }
+            cmd.status()?
+        } else {
+            let bin_path = dir.join("node_modules").join(".bin").join(command);
+            
+            if bin_path.exists() {
+                // Execute the package binary via our runtime
+                let exe = std::env::current_exe()?;
+                Command::new(exe)
+                    .arg("run")
+                    .arg(&bin_path)
+                    .args(&all_args)
+                    .status()?
+            } else {
+                Command::new(command)
+                    .args(&all_args)
+                    .status()?
+            }
+        };
+        
+        if !status.success() {
+            std::process::exit(status.code().unwrap_or(1));
+        }
+        
+        Ok(())
+    }
+
+    pub fn run_file(file_path: &str) -> Result<()> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        if let Err(error) = runtime.block_on(Self::run(file_path)) {
+            eprintln!("error: {}", error);
+            std::process::exit(1);
+        }
+        Ok(())
+    }
+
 }

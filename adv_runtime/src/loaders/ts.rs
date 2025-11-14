@@ -7,7 +7,7 @@ use deno_core::{
 };
 use serde::Deserialize;
 
-use crate::loaders::commonJs::CommonJsHandler;
+use crate::loaders::{common_js::CommonJsHandler, constants::BUILTIN_MAP};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum ModuleSystem {
@@ -202,18 +202,8 @@ impl ModuleLoader for TsLoader {
         _kind: ResolutionKind,
     ) -> Result<ModuleSpecifier, AnyError> {
 
-        let builtin_map = [
-            ("https", "ext:runtime/https.js"),
-            ("http", "ext:runtime/http.js"),
-            ("dns", "ext:runtime/dns.js"),
-            ("child_process", "ext:runtime/child_process.js"),
-            ("url", "ext:runtime/url.js"),
-            ("fs", "ext:runtime/fs.js"),
-            ("path", "ext:runtime/path.js"),
-            ("os", "ext:runtime/os.js"),
-        ];
-
-        if let Some((_, mapped)) = builtin_map.iter().find(|(name, _)| *name == specifier) {
+       
+        if let Some((_, mapped)) = BUILTIN_MAP.iter().find(|(name, _)| *name == specifier) {
             return ModuleSpecifier::parse(mapped)
                 .map_err(|_| anyhow::anyhow!("Invalid builtin specifier: {}", specifier));
         }

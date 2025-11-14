@@ -7,6 +7,8 @@ pub struct Manifest {
     pub name: String,
     pub version: String,
     #[serde(default)]
+    pub scripts: Option<serde_json::Map<String, serde_json::Value>>,
+    #[serde(default)]
     pub dependencies: serde_json::Map<String, serde_json::Value>,
     #[serde(default, rename = "devDependencies")]
     pub dev_dependencies: Option<HashMap<String, serde_json::Value>>,

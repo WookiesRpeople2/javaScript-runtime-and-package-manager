@@ -29,39 +29,179 @@ fn parse_semver(version: &str) -> Result<(u32, u32, u32)> {
     ))
 }
 
+fn parse_semver_flexible(version: &str) -> Result<(u32, u32, u32)> {
+    let version = version.split('-').next().unwrap_or(version);
+    let version = version.split('+').next().unwrap_or(version);
+    
+    let parts: Vec<&str> = version.split('.').collect();
+    if parts.is_empty() || parts.len() > 3 {
+        bail!("Invalid semver: {}", version);
+    }
+    
+    let major = parts.get(0).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let minor = parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let patch = parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
+    
+    Ok((major, minor, patch))
+}
+
+fn expand_partial_version(spec: &str) -> String {
+    let spec = spec.trim();
+    
+    if !spec.contains('^') && !spec.contains('~') && !spec.contains('>') && 
+       !spec.contains('<') && !spec.contains('=') && spec != "latest" && !spec.is_empty() {
+        
+        let parts: Vec<&str> = spec.split('.').collect();
+        
+        match parts.len() {
+            1 => {
+                if let Ok(major) = parts[0].parse::<u32>() {
+                    return format!(">=1.0.0 <{}.0.0", major + 1);
+                }
+            }
+            2 => {
+                if let (Ok(major), Ok(minor)) = (parts[0].parse::<u32>(), parts[1].parse::<u32>()) {
+                    return format!(">={}.{}.0 <{}.{}.0", major, minor, major, minor + 1);
+                }
+            }
+            3 => {
+                return spec.to_string();
+            }
+            _ => {}
+        }
+    }
+    
+    spec.to_string()
+}
+
+
+fn normalize_spec(spec: &str) -> String {
+    let spec = spec.trim();
+    
+    if spec.is_empty() || spec == "latest" {
+        return spec.to_string();
+    }
+    
+    let spec = if spec.contains(' ') {
+        let parts: Vec<&str> = spec.split_whitespace().collect();
+        
+        if parts.len() == 2 {
+            let first = parts[0];
+            let second = parts[1];
+            
+            if second.parse::<u32>().is_ok() {
+                let dots_in_first = first.matches('.').count();
+                
+                if dots_in_first == 1 && 
+                   (first.starts_with(">=") || first.starts_with(">") || 
+                    first.starts_with("<=") || first.starts_with("<") ||
+                    first.starts_with("^") || first.starts_with("~")) {
+                    format!("{}.{}", first, second)
+                } else {
+                    spec.to_string()
+                }
+            } else {
+                spec.to_string()
+            }
+        } else {
+            spec.to_string()
+        }
+    } else {
+        spec.to_string()
+    };
+    
+    expand_partial_version(&spec)
+}
+
 fn matches_caret_range(version: &str, spec: &str) -> Result<bool> {
     let (v_major, v_minor, v_patch) = parse_semver(version)?;
-    let (s_major, s_minor, s_patch) = parse_semver(spec)?;
+    let (s_major, s_minor, s_patch) = parse_semver_flexible(spec)?;
     
     if v_major != s_major {
         return Ok(false);
     }
     
     if s_major > 0 {
-        // ^1.2.3 := >=1.2.3 <2.0.0
         Ok(v_major == s_major && (v_minor > s_minor || (v_minor == s_minor && v_patch >= s_patch)))
     } else if s_minor > 0 {
-        // ^0.2.3 := >=0.2.3 <0.3.0
         Ok(v_minor == s_minor && v_patch >= s_patch)
     } else {
-        // ^0.0.3 := >=0.0.3 <0.0.4
         Ok(v_patch == s_patch)
     }
 }
 
 fn matches_tilde_range(version: &str, spec: &str) -> Result<bool> {
     let (v_major, v_minor, v_patch) = parse_semver(version)?;
-    let (s_major, s_minor, s_patch) = parse_semver(spec)?;
+    let (s_major, s_minor, s_patch) = parse_semver_flexible(spec)?;
     
-    // ~1.2.3 := >=1.2.3 <1.3.0
     Ok(v_major == s_major && v_minor == s_minor && v_patch >= s_patch)
 }
 
-fn select_version(meta: &NpmPackageMeta, spec: &str) -> Result<NpmVersionMeta> {
+fn matches_single_range(version: &str, spec: &str) -> Result<bool> {
     let spec = spec.trim();
     
-    // Handle "latest" tag
-    if spec == "latest" || spec.is_empty() {
+    if let Some(base) = spec.strip_prefix(">=") {
+        let base = base.trim();
+        let v_parts = parse_semver(version)?;
+        let s_parts = parse_semver_flexible(base)?;
+        return Ok(v_parts >= s_parts);
+    }
+    
+    if let Some(base) = spec.strip_prefix('>') {
+        let base = base.trim();
+        let v_parts = parse_semver(version)?;
+        let s_parts = parse_semver_flexible(base)?;
+        return Ok(v_parts > s_parts);
+    }
+    
+    if let Some(base) = spec.strip_prefix("<=") {
+        let base = base.trim();
+        let v_parts = parse_semver(version)?;
+        let s_parts = parse_semver_flexible(base)?;
+        return Ok(v_parts <= s_parts);
+    }
+    
+    if let Some(base) = spec.strip_prefix('<') {
+        let base = base.trim();
+        let v_parts = parse_semver(version)?;
+        let s_parts = parse_semver_flexible(base)?;
+        return Ok(v_parts < s_parts);
+    }
+    
+    if let Some(base_version) = spec.strip_prefix('^') {
+        return matches_caret_range(version, base_version);
+    }
+    
+    if let Some(base_version) = spec.strip_prefix('~') {
+        return matches_tilde_range(version, base_version);
+    }
+    
+    Ok(version == spec)
+}
+
+fn matches_version_range(version: &str, spec: &str) -> Result<bool> {
+    let spec = normalize_spec(spec);
+    let spec = spec.trim();
+    
+    if spec.contains(' ') && !spec.starts_with('^') && !spec.starts_with('~') {
+        let parts: Vec<&str> = spec.split_whitespace().collect();
+        
+        for part in parts {
+            if !matches_single_range(version, part)? {
+                return Ok(false);
+            }
+        }
+        return Ok(true);
+    }
+    
+    matches_single_range(version, spec)
+}
+
+fn select_version(meta: &NpmPackageMeta, spec: &str) -> Result<NpmVersionMeta> {
+    let spec = normalize_spec(spec);
+    let spec = spec.trim();
+    
+    if spec == "latest" || spec.is_empty() || spec == "*" {
         let version = meta
             .dist_tags
             .get("latest")
@@ -74,83 +214,32 @@ fn select_version(meta: &NpmPackageMeta, spec: &str) -> Result<NpmVersionMeta> {
         return Ok(v.clone());
     }
     
-    // Handle exact version (no prefix)
-    if !spec.starts_with('^') && !spec.starts_with('~') && !spec.starts_with('>') && !spec.starts_with('<') && !spec.starts_with('=') {
+    if !spec.contains('^') && !spec.contains('~') && !spec.contains('>') && !spec.contains('<') && !spec.contains('=') && !spec.contains(' ') {
         if let Some(v) = meta.versions.get(spec) {
             return Ok(v.clone());
         }
     }
     
-    // Handle caret range (^)
-    if let Some(base_version) = spec.strip_prefix('^') {
-        let mut matching_versions: Vec<(&String, &NpmVersionMeta)> = meta
-            .versions
-            .iter()
-            .filter(|(version, _)| {
-                matches_caret_range(version, base_version).unwrap_or(false)
-            })
-            .collect();
+    let mut matching_versions: Vec<(&String, &NpmVersionMeta)> = meta
+        .versions
+        .iter()
+        .filter(|(version, _)| {
+            matches_version_range(version, &spec).unwrap_or(false)
+        })
+        .collect();
+    
+    if !matching_versions.is_empty() {
+        // Sort by version (descending) and pick the latest
+        matching_versions.sort_by(|(a, _), (b, _)| {
+            let a_parts = parse_semver(a).unwrap_or((0, 0, 0));
+            let b_parts = parse_semver(b).unwrap_or((0, 0, 0));
+            b_parts.cmp(&a_parts)
+        });
         
-        if !matching_versions.is_empty() {
-            // Sort by version (descending) and pick the latest
-            matching_versions.sort_by(|(a, _), (b, _)| {
-                let a_parts = parse_semver(a).unwrap_or((0, 0, 0));
-                let b_parts = parse_semver(b).unwrap_or((0, 0, 0));
-                b_parts.cmp(&a_parts)
-            });
-            
-            return Ok(matching_versions[0].1.clone());
-        }
+        return Ok(matching_versions[0].1.clone());
     }
     
-    // Handle tilde range (~)
-    if let Some(base_version) = spec.strip_prefix('~') {
-        let mut matching_versions: Vec<(&String, &NpmVersionMeta)> = meta
-            .versions
-            .iter()
-            .filter(|(version, _)| {
-                matches_tilde_range(version, base_version).unwrap_or(false)
-            })
-            .collect();
-        
-        if !matching_versions.is_empty() {
-            matching_versions.sort_by(|(a, _), (b, _)| {
-                let a_parts = parse_semver(a).unwrap_or((0, 0, 0));
-                let b_parts = parse_semver(b).unwrap_or((0, 0, 0));
-                b_parts.cmp(&a_parts)
-            });
-            
-            return Ok(matching_versions[0].1.clone());
-        }
-    }
-    
-    // Handle >= and > prefixes (simple implementation)
-    if spec.starts_with(">=") {
-        let base_version = spec.trim_start_matches(">=").trim();
-        let mut matching_versions: Vec<(&String, &NpmVersionMeta)> = meta
-            .versions
-            .iter()
-            .filter(|(version, _)| {
-                if let (Ok(v_parts), Ok(s_parts)) = (parse_semver(version), parse_semver(base_version)) {
-                    v_parts >= s_parts
-                } else {
-                    false
-                }
-            })
-            .collect();
-        
-        if !matching_versions.is_empty() {
-            matching_versions.sort_by(|(a, _), (b, _)| {
-                let a_parts = parse_semver(a).unwrap_or((0, 0, 0));
-                let b_parts = parse_semver(b).unwrap_or((0, 0, 0));
-                b_parts.cmp(&a_parts)
-            });
-            
-            return Ok(matching_versions[0].1.clone());
-        }
-    }
-    
-    bail!("No matching version found for spec: {}", spec)
+    bail!("No matching version found for spec: {} (normalized from original)", spec)
 }
 
 fn download_tarball(url: &str) -> Result<(Vec<u8>, String)> {
@@ -173,10 +262,6 @@ fn extract_tarball(bytes: &[u8], dest: &Path) -> Result<()> {
     Ok(())
 }
 
-fn package_dir_name(name: &str, version: &str) -> String {
-    format!("{}_{}", name.replace('/', "_"), version)
-}
-
 fn copy_dir_all(from: &Path, to: &Path) -> std::io::Result<()> {
     fs::create_dir_all(to)?;
     for entry in walkdir::WalkDir::new(from) {
@@ -197,10 +282,23 @@ fn copy_dir_all(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 fn link_into_modules(pkg_root: &Path, modules: &Path, name: &str) -> Result<()> {
-    let link = modules.join(name);
+    let link = if name.contains('/') {
+        let parts: Vec<&str> = name.splitn(2, '/').collect();
+        if parts.len() == 2 {
+            let scope_dir = modules.join(parts[0]);
+            fs::create_dir_all(&scope_dir)?;
+            scope_dir.join(parts[1])
+        } else {
+            modules.join(name)
+        }
+    } else {
+        modules.join(name)
+    };
+    
     if link.exists() {
         let _ = fs::remove_dir_all(&link);
     }
+    
     let actual = pkg_root.join("package");
     match std::os::unix::fs::symlink(&actual, &link) {
         Ok(_) => {}
@@ -211,23 +309,44 @@ fn link_into_modules(pkg_root: &Path, modules: &Path, name: &str) -> Result<()> 
     Ok(())
 }
 
-fn install_one(dir: &Path, name: &str, spec: &str) -> Result<()> {
+fn package_dir_name(name: &str, version: &str) -> String {
+    let safe_name = name.replace('/', "_").replace('@', "");
+    format!("{}_{}", safe_name, version)
+}
+
+fn install_with_deps(dir: &Path, name: &str, spec: &str, depth: usize) -> Result<()> {
+    const MAX_DEPTH: usize = 50; // Prevent infinite recursion
+    if depth > MAX_DEPTH {
+        bail!("Dependency depth exceeded for {}", name);
+    }
+    
     let mut lock = read_lockfile(dir)?;
     let (_root, cache, modules) = project_dirs(dir)?;
     
-    println!("  → Fetching {}@{}", name, spec);
+    if depth == 0 {
+        println!("  → Fetching {}@{}", name, spec);
+    } else {
+        println!("{}→ Fetching {}@{}", "  ".repeat(depth), name, spec);
+    }
     
     let meta = npm_metadata(name)?;
     let ver = select_version(&meta, spec)?;
     
-    println!("  ✓ Resolved {} to version {}", name, ver.version);
+    if depth == 0 {
+        println!("  ✓ Resolved {} to version {}", name, ver.version);
+    } else {
+        println!("{}✓ Resolved {} to version {}", "  ".repeat(depth), name, ver.version);
+    }
     
     let (tar_bytes, integrity) = download_tarball(&ver.dist.tarball)?;
     let pkg_dir = cache.join(package_dir_name(&ver.name, &ver.version));
-    if !pkg_dir.exists() {
+    
+    let needs_extraction = !pkg_dir.exists();
+    if needs_extraction {
         fs::create_dir_all(&pkg_dir)?;
         extract_tarball(&tar_bytes, &pkg_dir)?;
     }
+    
     link_into_modules(&pkg_dir, &modules, &ver.name)?;
     lock.packages.insert(
         ver.name.clone(),
@@ -238,7 +357,44 @@ fn install_one(dir: &Path, name: &str, spec: &str) -> Result<()> {
         },
     );
     write_lockfile(dir, &lock)?;
+    
+    let pkg_json_path = pkg_dir.join("package").join("package.json");
+    if pkg_json_path.exists() {
+        if let Ok(data) = fs::read_to_string(&pkg_json_path) {
+            if let Ok(pkg_json) = serde_json::from_str::<serde_json::Value>(&data) {
+                if let Some(deps) = pkg_json.get("dependencies").and_then(|d| d.as_object()) {
+                    for (dep_name, dep_spec) in deps {
+                        if let Some(spec_str) = dep_spec.as_str() {
+                            let dep_path = if dep_name.contains('/') {
+                                let parts: Vec<&str> = dep_name.splitn(2, '/').collect();
+                                if parts.len() == 2 {
+                                    modules.join(parts[0]).join(parts[1])
+                                } else {
+                                    modules.join(dep_name)
+                                }
+                            } else {
+                                modules.join(dep_name)
+                            };
+                            
+                            let dep_exists = dep_path.exists();
+                            if !dep_exists {
+                                if let Err(e) = install_with_deps(dir, dep_name, spec_str, depth + 1) {
+                                    eprintln!("{}✗ Failed to install dependency {}: {}", 
+                                             "  ".repeat(depth + 1), dep_name, e);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    
     Ok(())
+}
+
+fn install_one(dir: &Path, name: &str, spec: &str) -> Result<()> {
+    install_with_deps(dir, name, spec, 0)
 }
 
 pub fn install_dependencies(dir: &Path) -> Result<()> {
@@ -246,7 +402,6 @@ pub fn install_dependencies(dir: &Path) -> Result<()> {
     
     println!("Installing dependencies...");
     
-    // Install regular dependencies
     for (name, spec_val) in manifest.dependencies.iter() {
         let spec = spec_val.as_str().unwrap_or("latest");
         if let Err(e) = install_one(dir, name, spec) {
@@ -261,7 +416,6 @@ pub fn install_dependencies(dir: &Path) -> Result<()> {
             let spec = spec_val.as_str().unwrap_or("latest");
             if let Err(e) = install_one(dir, name, spec) {
                 eprintln!("  ✗ Failed to install {}: {}", name, e);
-                // Don't fail on devDependencies errors, just warn
                 eprintln!("  ⚠ Continuing despite devDependency error");
             }
         }
@@ -365,7 +519,18 @@ pub fn remove_dependency(dir: &Path, name: &str) -> Result<()> {
     write_lockfile(dir, &lock)?;
     
     let (_root, _cache, modules) = project_dirs(dir)?;
-    let pkg_dir = modules.join(name);
+    
+    let pkg_dir = if name.contains('/') {
+        let parts: Vec<&str> = name.splitn(2, '/').collect();
+        if parts.len() == 2 {
+            modules.join(parts[0]).join(parts[1])
+        } else {
+            modules.join(name)
+        }
+    } else {
+        modules.join(name)
+    };
+    
     if pkg_dir.exists() {
         fs::remove_dir_all(&pkg_dir)?;
     }

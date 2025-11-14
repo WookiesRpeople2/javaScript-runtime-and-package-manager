@@ -16,4 +16,5 @@ num_cpus = "1.16"
 hostname = "0.3"
 dirs = "5.0"
 url = "2.5"
+adv_pm = { path = "../adv_pm" }
 
