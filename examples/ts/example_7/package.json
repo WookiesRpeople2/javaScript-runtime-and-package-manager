@@ -1,0 +1,11 @@
+{
+  "name": "react-ssr-example",
+  "version": "0.1.0",
+  "type": "module",
+  "dependencies": {
+    "react": "18.x",
+    "react-dom": "18.x"
+  }
+}
+
+
