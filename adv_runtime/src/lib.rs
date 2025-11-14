@@ -23,7 +23,10 @@ impl JsRuntime {
                 node_apis::dns::runtime::init_ops_and_esm(),
                 node_apis::os::runtime::init_ops_and_esm(),
                 node_apis::path::runtime::init_ops_and_esm(),
-                node_apis::url::runtime::init_ops_and_esm()
+                node_apis::url::runtime::init_ops_and_esm(),
+                node_apis::stream::runtime::init_ops_and_esm(),
+                node_apis::util::runtime::init_ops_and_esm(),
+                node_apis::globals::runtime::init_ops_and_esm()
             ],
             ..Default::default()
         });
@@ -78,7 +81,6 @@ impl JsRuntime {
             let bin_path = dir.join("node_modules").join(".bin").join(command);
             
             if bin_path.exists() {
-                // Execute the package binary via our runtime
                 let exe = std::env::current_exe()?;
                 Command::new(exe)
                     .arg("run")

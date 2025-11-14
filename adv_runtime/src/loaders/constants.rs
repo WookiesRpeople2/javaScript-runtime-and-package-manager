@@ -7,6 +7,8 @@ pub const BUILTIN_MAP: &[(&str, &str)] = &[
     ("fs", "ext:runtime/filesystem.js"),
     ("path", "ext:runtime/path.js"),
     ("os", "ext:runtime/os.js"),
+    ("stream", "ext:runtime/stream.js"),
+    ("util", "ext:runtime/util.js"),
 ];
 
 

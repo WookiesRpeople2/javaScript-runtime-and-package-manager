@@ -8,6 +8,9 @@ pub mod child_prcesses;
 pub mod os;
 pub mod path;
 pub mod url;
+pub mod stream;
+pub mod util;
+pub mod globals;
 
 #[macro_export]
 macro_rules! ext {

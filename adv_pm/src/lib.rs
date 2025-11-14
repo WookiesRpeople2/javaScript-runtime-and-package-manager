@@ -229,7 +229,6 @@ fn select_version(meta: &NpmPackageMeta, spec: &str) -> Result<NpmVersionMeta> {
         .collect();
     
     if !matching_versions.is_empty() {
-        // Sort by version (descending) and pick the latest
         matching_versions.sort_by(|(a, _), (b, _)| {
             let a_parts = parse_semver(a).unwrap_or((0, 0, 0));
             let b_parts = parse_semver(b).unwrap_or((0, 0, 0));

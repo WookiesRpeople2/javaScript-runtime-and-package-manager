@@ -49,31 +49,6 @@ impl TsLoader {
             if package_json_path.exists() {
                 if let Ok(content) = std::fs::read_to_string(&package_json_path) {
                     if let Ok(pkg) = serde_json::from_str::<PackageJson>(&content) {
-                        if let Some(module_field) = &pkg.module {
-                            let module_path = current_dir.join(module_field);
-                            if module_path == file_path || file_path.starts_with(&module_path.parent().unwrap_or(current_dir)) {
-                                return ModuleSystem::ESM;
-                            }
-                        }
-
-                        if let Some(exports) = &pkg.exports {
-                            if let Some(obj) = exports.as_object() {
-                                if let Some(dot_export) = obj.get(".") {
-                                    if let Some(export_obj) = dot_export.as_object() {
-                                        if let Some(import_path) = export_obj.get("import") {
-                                            if let Some(import_str) = import_path.as_str() {
-                                                let full_import_path = current_dir.join(import_str.trim_start_matches("./"));
-                                                if file_path == full_import_path || 
-                                                   (full_import_path.is_dir() && file_path.starts_with(&full_import_path)) {
-                                                    return ModuleSystem::ESM;
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
                         return match pkg.module_type.as_deref() {
                             Some("module") => ModuleSystem::ESM,
                             Some("commonjs") => ModuleSystem::CommonJS,
@@ -275,8 +250,24 @@ impl ModuleLoader for TsLoader {
                 return Err(anyhow::anyhow!("File not found: {}", path.display()));
             }
 
-            let media_type = MediaType::from_path(&path);
-            let (module_type, should_transpile) = match media_type {
+            // Special-case: treat asset imports as stub modules to unblock typical web-app code
+            if matches!(
+                path.extension().and_then(|e| e.to_str()),
+                Some("css") | Some("svg") | Some("png") | Some("jpg") | Some("jpeg") | Some("gif") | Some("webp") | Some("ico")
+            ) {
+                let file_url = module_specifier.to_string();
+                let stub = format!("export default {};", serde_json::to_string(&file_url).unwrap_or("\"\".toString()".into()));
+                let module = ModuleSource::new(
+                    deno_core::ModuleType::JavaScript,
+                    ModuleSourceCode::Bytes(stub.into_bytes().into_boxed_slice().into()),
+                    &module_specifier,
+                    None,
+                );
+                return Ok(module);
+            }
+
+            let mut media_type = MediaType::from_path(&path);
+            let (mut module_type, mut should_transpile) = match media_type {
                 MediaType::JavaScript | MediaType::Mjs | MediaType::Cjs => {
                     (deno_core::ModuleType::JavaScript, false)
                 }
@@ -305,6 +296,27 @@ impl ModuleLoader for TsLoader {
 
             let module_system = Self::detect_module_system(&path);
             let is_commonjs = module_system == ModuleSystem::CommonJS;
+            let mut is_commonjs = is_commonjs;
+
+            // Heuristic: if a .js file contains ESM syntax (import/export), treat it as ESM
+            // Also, detect JSX in .js files and transpile it.
+            if matches!(media_type, MediaType::JavaScript | MediaType::Unknown) {
+                let looks_like_esm = code.contains("import ") || code.contains("export ");
+                if looks_like_esm {
+                    is_commonjs = false;
+                }
+                let looks_like_cjs = code.contains("require(") || code.contains("module.exports") || code.contains("exports.");
+                if looks_like_cjs {
+                    is_commonjs = true;
+                }
+
+                let looks_like_jsx = code.contains("<") && (code.contains("</") || code.contains("/>"));
+                if looks_like_jsx {
+                    media_type = MediaType::Jsx;
+                    should_transpile = true;
+                    module_type = deno_core::ModuleType::JavaScript;
+                }
+            }
             
             if should_transpile {
                 let parsed = deno_ast::parse_module(ParseParams {
