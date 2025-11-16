@@ -1,7 +1,7 @@
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use std::process::Command;
-use adv_pm::helpers::lockfile::{init_project, add_dependency};
+use adv_pm::{init_project, add_dependency};
 
 #[derive(Parser, Debug)]
 #[command(author, version, about = "Adv: Rust runtime + Package manager", long_about = None)]

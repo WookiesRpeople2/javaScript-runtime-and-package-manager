@@ -1,3 +1,6 @@
+pub const EXTENSIONS: &[&str] = &[".js", ".mjs", "cjs", ".ts", ".tsx", ".jsx", ".json"];
+
+
 pub const BUILTIN_MAP: &[(&str, &str)] = &[
     ("https", "ext:runtime/https.js"),
     ("http", "ext:runtime/http.js"),

@@ -1,7 +1,7 @@
 use anyhow::Result;
 use deno_core::error::AnyError;
 use std::{process::Command, rc::Rc};
-use adv_pm::helpers::lockfile::read_manifest;
+use adv_pm::read_manifest;
 
 mod node_apis;
 mod loaders;
@@ -13,7 +13,7 @@ impl JsRuntime {
         let main_module = deno_core::resolve_url_or_path(file_path, &std::env::current_dir()?)?;
 
         let mut js_runtime = deno_core::JsRuntime::new(deno_core::RuntimeOptions {
-            module_loader: Some(Rc::new(loaders::ts::TsLoader)),
+            module_loader: Some(Rc::new(loaders::loader::Loader::new())),
             extensions: vec![
                 node_apis::console::runtime::init_ops_and_esm(),
                 node_apis::filesystem::runtime::init_ops_and_esm(),
